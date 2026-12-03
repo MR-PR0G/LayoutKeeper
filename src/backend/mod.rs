@@ -105,10 +105,10 @@ pub fn auto_discover_runtime_env() {
     }
 
     // 5. Auto-discover DISPLAY if not set
-    if std::env::var("DISPLAY").map(|s| s.is_empty()).unwrap_or(true) {
-        if std::path::Path::new("/tmp/.X11-unix/X0").exists() {
-            std::env::set_var("DISPLAY", ":0");
-        }
+    if std::env::var("DISPLAY").map(|s| s.is_empty()).unwrap_or(true)
+        && std::path::Path::new("/tmp/.X11-unix/X0").exists()
+    {
+        std::env::set_var("DISPLAY", ":0");
     }
 }
 
@@ -167,9 +167,6 @@ pub fn try_detect_backend(config: &Config) -> Option<Box<dyn CompositorBackend>>
         }
         if desktop.contains("kde") {
             return Some(Box::new(kde::KdeBackend::new(config.clone())));
-        }
-        if std::env::var("I3SOCK").is_ok() || is_process_running("i3") {
-            return Some(Box::new(sway::SwayBackend::new(config.clone())));
         }
 
         return Some(Box::new(x11::X11Backend::new(config.clone())));

@@ -111,6 +111,9 @@ impl LayoutKeeperEngine {
                 if let Some(layout) = &self.current_layout {
                     let w_key = self.win_key(prev);
                     let a_key = self.app_key(prev);
+                    if self.window_layouts.len() >= 500 && !self.window_layouts.contains_key(&w_key) {
+                        self.window_layouts.clear();
+                    }
                     self.window_layouts.insert(w_key, layout.clone());
                     self.app_layouts.insert(a_key, layout.clone());
 

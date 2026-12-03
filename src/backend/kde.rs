@@ -54,38 +54,73 @@ impl CompositorBackend for KdeBackend {
     }
 
     fn get_current_layout(&mut self) -> Option<String> {
-        let output = Command::new("qdbus")
-            .args(["org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts.getCurrentLayout"])
-            .output()
-            .ok()?;
-
-        if output.status.success() {
-            let res = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            if !res.is_empty() {
-                return Some(res);
+        for bin in ["qdbus6", "qdbus-qt6", "qdbus"] {
+            if let Ok(output) = Command::new(bin)
+                .args(["org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts.getCurrentLayout"])
+                .output()
+            {
+                if output.status.success() {
+                    let res = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                    if !res.is_empty() {
+                        return Some(res);
+                    }
+                }
             }
         }
 
-        // Fallback to getLayouts
-        let out2 = Command::new("qdbus")
-            .args(["org.kde.keyboard", "/Layouts", "org.kde.KeyboardLayouts.getLayouts"])
+        // Universal D-Bus fallback via gdbus (works on Plasma 5 & 6 without qdbus)
+        if let Ok(output) = Command::new("gdbus")
+            .args([
+                "call",
+                "--session",
+                "--dest",
+                "org.kde.keyboard",
+                "--object-path",
+                "/Layouts",
+                "--method",
+                "org.kde.KeyboardLayouts.getCurrentLayout",
+            ])
             .output()
-            .ok()?;
-        if out2.status.success() {
-            return String::from_utf8_lossy(&out2.stdout)
-                .lines()
-                .next()
-                .map(|s| s.trim().to_string());
+        {
+            if output.status.success() {
+                let raw = String::from_utf8_lossy(&output.stdout);
+                if let Some(inner) = raw.split('\'').nth(1) {
+                    if !inner.is_empty() {
+                        return Some(inner.to_string());
+                    }
+                }
+            }
         }
 
         None
     }
 
     fn set_layout(&mut self, layout: &str) -> bool {
-        Command::new("qdbus")
+        for bin in ["qdbus6", "qdbus-qt6", "qdbus"] {
+            if let Ok(s) = Command::new(bin)
+                .args([
+                    "org.kde.keyboard",
+                    "/Layouts",
+                    "org.kde.KeyboardLayouts.setLayout",
+                    layout,
+                ])
+                .status()
+            {
+                if s.success() {
+                    return true;
+                }
+            }
+        }
+
+        Command::new("gdbus")
             .args([
+                "call",
+                "--session",
+                "--dest",
                 "org.kde.keyboard",
+                "--object-path",
                 "/Layouts",
+                "--method",
                 "org.kde.KeyboardLayouts.setLayout",
                 layout,
             ])

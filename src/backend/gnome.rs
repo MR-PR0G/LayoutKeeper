@@ -33,7 +33,7 @@ impl CompositorBackend for GnomeBackend {
     }
 
     fn get_current_window(&mut self) -> Option<WindowInfo> {
-        let output = Command::new("gdbus")
+        if let Ok(output) = Command::new("gdbus")
             .args([
                 "call",
                 "--session",
@@ -46,25 +46,46 @@ impl CompositorBackend for GnomeBackend {
                 "global.display.focus_window ? (global.display.focus_window.get_id() + ':::' + global.display.focus_window.get_wm_class() + ':::' + global.display.focus_window.get_title()) : ''",
             ])
             .output()
-            .ok()?;
-
-        if !output.status.success() {
-            return None;
+        {
+            if output.status.success() {
+                let raw = String::from_utf8_lossy(&output.stdout);
+                // GNOME returns (true, '...') when Eval is enabled, (false, '') when restricted
+                if raw.starts_with("(true,") {
+                    if let Some(inner) = raw.split('\'').nth(1) {
+                        if !inner.is_empty() {
+                            let parts: Vec<&str> = inner.split(":::").collect();
+                            let id = parts.first().unwrap_or(&"0").to_string();
+                            let app_id = parts.get(1).unwrap_or(&"unknown").to_string();
+                            let title = parts.get(2).unwrap_or(&"").to_string();
+                            return Some(WindowInfo { id, app_id, title });
+                        }
+                    }
+                }
+            }
         }
 
-        let raw = String::from_utf8_lossy(&output.stdout);
-        // Output format: (true, '1234:::firefox-esr:::Title')
-        let inner = raw.split('\'').nth(1)?;
-        if inner.is_empty() {
-            return None;
+        // Fallback for GNOME X11 or XWayland when Shell.Eval is restricted
+        if let Ok(output) = Command::new("xdotool").arg("getwindowfocus").output() {
+            if output.status.success() {
+                let id = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if !id.is_empty() {
+                    let mut app_id = "unknown".to_string();
+                    if let Ok(prop_out) = Command::new("xprop").args(["-id", &id, "WM_CLASS"]).output() {
+                        let prop_str = String::from_utf8_lossy(&prop_out.stdout);
+                        if let Some(cls) = prop_str.split('"').nth(3).or_else(|| prop_str.split('"').nth(1)) {
+                            app_id = cls.to_string();
+                        }
+                    }
+                    return Some(WindowInfo {
+                        id,
+                        app_id,
+                        title: String::new(),
+                    });
+                }
+            }
         }
 
-        let parts: Vec<&str> = inner.split(":::").collect();
-        let id = parts.first().unwrap_or(&"0").to_string();
-        let app_id = parts.get(1).unwrap_or(&"unknown").to_string();
-        let title = parts.get(2).unwrap_or(&"").to_string();
-
-        Some(WindowInfo { id, app_id, title })
+        None
     }
 
     fn get_current_layout(&mut self) -> Option<String> {

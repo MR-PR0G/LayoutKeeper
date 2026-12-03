@@ -139,8 +139,8 @@ build_and_install_binary() {
     if [ -f "./target/release/layoutkeeper" ]; then
         echo -e "${GREEN}Found locally compiled release binary!${RESET}"
         $USE_SUDO cp "./target/release/layoutkeeper" "$TARGET_BIN_DIR/layoutkeeper"
-    # 2. Try fetching pre-compiled release binary from GitHub Releases
-    elif [ "$FORCE_BUILD" != "true" ] && curl -sSfL "https://github.com/MR-PR0G/LayoutKeeper/releases/download/v$VERSION/layoutkeeper" -o /tmp/layoutkeeper-bin 2>/dev/null; then
+    # 2. Try fetching pre-compiled release binary from GitHub Releases (x86_64 only)
+    elif [ "$FORCE_BUILD" != "true" ] && [ "$(uname -m)" = "x86_64" ] && curl -sSfL "https://github.com/MR-PR0G/LayoutKeeper/releases/download/v$VERSION/layoutkeeper" -o /tmp/layoutkeeper-bin 2>/dev/null; then
         echo -e "${GREEN}Downloaded pre-built binary from GitHub Releases (v$VERSION)!${RESET}"
         $USE_SUDO cp /tmp/layoutkeeper-bin "$TARGET_BIN_DIR/layoutkeeper"
         rm -f /tmp/layoutkeeper-bin
@@ -258,11 +258,16 @@ KillMode=process
 WantedBy=default.target graphical-session.target
 EOF
 
-    echo -e " Reloading systemd user daemon..."
-    systemctl --user daemon-reload
-    systemctl --user enable layoutkeeper.service
-    systemctl --user restart layoutkeeper.service
-    echo -e "${GREEN}✔ Service layoutkeeper.service enabled and started in background.${RESET}"
+    if command -v systemctl &>/dev/null && [ -d /run/systemd/system ]; then
+        echo -e " Reloading systemd user daemon..."
+        systemctl --user daemon-reload 2>/dev/null || true
+        systemctl --user enable layoutkeeper.service 2>/dev/null || true
+        systemctl --user restart layoutkeeper.service 2>/dev/null || true
+        echo -e "${GREEN}✔ Service layoutkeeper.service enabled and started in background.${RESET}"
+    else
+        echo -e "${YELLOW}Notice: systemd not active (non-systemd distro). Starting daemon directly...${RESET}"
+        nohup "$TARGET_BIN_DIR/layoutkeeper" daemon >/dev/null 2>&1 &
+    fi
 
     # Setup XDG Autostart for desktop environments
     mkdir -p "$HOME/.config/autostart"
@@ -317,6 +322,14 @@ check_dependencies() {
                 $USE_SUDO pacman -Sy --noconfirm xorg-setxkbmap xdotool 2>/dev/null || true
             elif command -v dnf &>/dev/null && [ -n "$USE_SUDO" -o "$EUID" -eq 0 ]; then
                 $USE_SUDO dnf install -y xorg-x11-server-utils xdotool 2>/dev/null || true
+            elif command -v zypper &>/dev/null && [ -n "$USE_SUDO" -o "$EUID" -eq 0 ]; then
+                $USE_SUDO zypper install -y setxkbmap xdotool xprop 2>/dev/null || true
+            elif command -v apk &>/dev/null && [ -n "$USE_SUDO" -o "$EUID" -eq 0 ]; then
+                $USE_SUDO apk add --no-cache setxkbmap xdotool xprop 2>/dev/null || true
+            elif command -v xbps-install &>/dev/null && [ -n "$USE_SUDO" -o "$EUID" -eq 0 ]; then
+                $USE_SUDO xbps-install -Sy setxkbmap xdotool xprop 2>/dev/null || true
+            elif command -v eopkg &>/dev/null && [ -n "$USE_SUDO" -o "$EUID" -eq 0 ]; then
+                $USE_SUDO eopkg install -y setxkbmap xdotool xprop 2>/dev/null || true
             fi
         fi
     fi

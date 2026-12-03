@@ -3,21 +3,16 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Mode {
     /// Every window retains its individual keyboard layout (like macOS/GNOME per-window, but cross-platform)
+    #[default]
     PerWindow,
     /// Smart terminal mode: automatically switches to US layout when entering terminal, restores previous when leaving
     TerminalFocus,
     /// Hybrid mode: per-window layout memory across all desktop apps, but terminals always default to US
     Hybrid,
-}
-
-impl Default for Mode {
-    fn default() -> Self {
-        Mode::PerWindow
-    }
 }
 
 impl std::str::FromStr for Mode {
@@ -222,9 +217,8 @@ impl Config {
     pub fn save(&self) -> Result<(), std::io::Error> {
         let dir = Self::config_dir();
         fs::create_dir_all(&dir)?;
-        let content = toml::to_string_pretty(self).map_err(|e| {
-            std::io::Error::new(std::io::ErrorKind::Other, format!("Toml serialize error: {e}"))
-        })?;
+        let content = toml::to_string_pretty(self)
+            .map_err(|e| std::io::Error::other(format!("Toml serialize error: {e}")))?;
 
         let header = r#"# ==============================================================================
 # LayoutKeeper Configuration (v2.0)
