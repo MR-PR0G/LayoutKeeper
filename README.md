@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/MR-PR0G/LayoutKeeper/releases/latest"><img src="https://img.shields.io/badge/release-v2.0.0-blue.svg?style=flat-square" alt="Version"></a>
+  <a href="https://github.com/MR-PR0G/LayoutKeeper/releases/latest"><img src="https://img.shields.io/badge/release-v2.0.1-blue.svg?style=flat-square" alt="Version"></a>
   <a href="#-supported-environments"><img src="https://img.shields.io/badge/wayland-niri%20%7C%20hyprland%20%7C%20sway%20%7C%20gnome%20%7C%20kde-success.svg?style=flat-square" alt="Wayland"></a>
   <a href="#-supported-environments"><img src="https://img.shields.io/badge/x11-i3%20%7C%20bspwm%20%7C%20awesome%20%7C%20xfce-blueviolet.svg?style=flat-square" alt="X11"></a>
   <a href="#-performance-benchmarks"><img src="https://img.shields.io/badge/memory-%3C%203MB%20RSS-brightgreen.svg?style=flat-square" alt="RAM"></a>

@@ -1,6 +1,6 @@
 [package]
 name = "layoutkeeper"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2021"
 authors = ["MR-PR0G <https://github.com/MR-PR0G>"]
 description = "Enterprise-grade universal per-window keyboard layout manager and smart terminal switcher for Linux (Wayland & X11)"
