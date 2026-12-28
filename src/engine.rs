@@ -200,13 +200,14 @@ impl LayoutKeeperEngine {
                     return Some(saved.clone());
                 }
 
+                // Newly opened terminal windows always start in English (us_layout)
+                if is_term {
+                    return Some(self.config.terminals.us_layout.clone());
+                }
+
                 let a_key = self.app_key(win);
                 if let Some(saved_app) = self.app_layouts.get(&a_key) {
                     return Some(saved_app.clone());
-                }
-
-                if is_term {
-                    return Some(self.config.terminals.us_layout.clone());
                 }
 
                 self.resolve_saved_or_default(win)

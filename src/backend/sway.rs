@@ -129,6 +129,7 @@ impl CompositorBackend for SwayBackend {
             for line_res in reader.lines() {
                 if stop_rx.try_recv().is_ok() {
                     let _ = child.kill();
+                    let _ = child.wait();
                     return;
                 }
 
@@ -170,6 +171,7 @@ impl CompositorBackend for SwayBackend {
             }
 
             let _ = child.kill();
+            let _ = child.wait();
             std::thread::sleep(Duration::from_millis(500));
         }
     }
