@@ -3,7 +3,10 @@ use crate::config::Config;
 use crate::engine::LayoutKeeperEngine;
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 use std::time::Duration;
 
 pub struct GnomeBackend {
@@ -131,7 +134,9 @@ impl CompositorBackend for GnomeBackend {
     ) {
         // Monitor gsettings in background thread for layout changes
         let engine_clone = Arc::clone(&engine);
-        std::thread::spawn(move || {
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_flag_thread = Arc::clone(&stop_flag);
+        let monitor_handle = std::thread::spawn(move || {
             if let Ok(mut child) = Command::new("gsettings")
                 .args(["monitor", "org.gnome.desktop.input-sources", "current"])
                 .stdout(Stdio::piped())
@@ -141,6 +146,9 @@ impl CompositorBackend for GnomeBackend {
                 if let Some(stdout) = child.stdout.take() {
                     let reader = BufReader::new(stdout);
                     for line in reader.lines().map_while(Result::ok) {
+                        if stop_flag_thread.load(Ordering::Relaxed) {
+                            break;
+                        }
                         let parts: Vec<&str> = line.split_whitespace().collect();
                         if let Some(idx) = parts.last() {
                             if let Ok(mut eng) = engine_clone.lock() {
@@ -149,6 +157,8 @@ impl CompositorBackend for GnomeBackend {
                         }
                     }
                 }
+                let _ = child.kill();
+                let _ = child.wait();
             }
         });
 
@@ -165,5 +175,8 @@ impl CompositorBackend for GnomeBackend {
             }
             std::thread::sleep(Duration::from_millis(40));
         }
+
+        stop_flag.store(true, Ordering::Relaxed);
+        drop(monitor_handle);
     }
 }

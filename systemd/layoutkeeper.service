@@ -9,7 +9,7 @@ Type=simple
 ExecStart=/usr/local/bin/layoutkeeper daemon
 Restart=on-failure
 RestartSec=2
-KillMode=process
+KillMode=control-group
 
 [Install]
 WantedBy=graphical-session.target default.target

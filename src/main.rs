@@ -3,6 +3,7 @@ mod cli;
 mod config;
 mod engine;
 mod ipc;
+mod state;
 
 use backend::wait_for_backend;
 use config::Config;
@@ -85,20 +86,27 @@ fn run_daemon() {
         IpcServer::start(engine_ipc, stop_rx_ipc);
     });
 
-    // Setup signal handling (SIGINT, SIGTERM)
+    // Setup signal handling (SIGINT, SIGTERM) and periodic state persistence
     let stop_backend_clone = stop_tx_backend.clone();
     let stop_ipc_clone = stop_tx_ipc.clone();
+    let engine_flush = Arc::clone(&engine);
 
-    // Spawn signal listener thread
     std::thread::spawn(move || {
-        // Register signal handlers using libc or standard loop
         unsafe {
             libc_signal(libc_sigterm(), handle_sig);
             libc_signal(libc_sigint(), handle_sig);
         }
 
-        while RUNNING.load(Ordering::SeqCst) {
+        let mut ticks: u32 = 0;
+        while RUNNING.load(Ordering::Relaxed) {
             std::thread::sleep(std::time::Duration::from_millis(200));
+            ticks = ticks.wrapping_add(1);
+            // Flush dirty persisted state every ~30s (150 * 200ms)
+            if ticks.is_multiple_of(150) {
+                if let Ok(mut eng) = engine_flush.lock() {
+                    eng.flush_state();
+                }
+            }
         }
 
         let _ = stop_backend_clone.send(());
@@ -108,7 +116,10 @@ fn run_daemon() {
     // Start backend event loop (runs in current thread)
     backend.start_event_loop(Arc::clone(&engine), stop_rx_backend);
 
-    RUNNING.store(false, Ordering::SeqCst);
+    RUNNING.store(false, Ordering::Relaxed);
+    if let Ok(mut eng) = engine.lock() {
+        eng.flush_state();
+    }
     let _ = stop_tx_ipc.send(());
     let _ = ipc_handle.join();
 
@@ -116,7 +127,7 @@ fn run_daemon() {
 }
 
 extern "C" fn handle_sig(_: i32) {
-    RUNNING.store(false, Ordering::SeqCst);
+    RUNNING.store(false, Ordering::Relaxed);
 }
 
 unsafe fn libc_sigterm() -> i32 {

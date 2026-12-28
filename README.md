@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/MR-PR0G/LayoutKeeper/releases/latest"><img src="https://img.shields.io/badge/release-v2.0.1-blue.svg?style=flat-square" alt="Version"></a>
+  <a href="https://github.com/MR-PR0G/LayoutKeeper/releases/latest"><img src="https://img.shields.io/badge/release-v2.1.0-blue.svg?style=flat-square" alt="Version"></a>
   <a href="#-supported-environments"><img src="https://img.shields.io/badge/wayland-niri%20%7C%20hyprland%20%7C%20sway%20%7C%20gnome%20%7C%20kde-success.svg?style=flat-square" alt="Wayland"></a>
   <a href="#-supported-environments"><img src="https://img.shields.io/badge/x11-i3%20%7C%20bspwm%20%7C%20awesome%20%7C%20xfce-blueviolet.svg?style=flat-square" alt="X11"></a>
   <a href="#-performance-benchmarks"><img src="https://img.shields.io/badge/memory-%3C%203MB%20RSS-brightgreen.svg?style=flat-square" alt="RAM"></a>
@@ -90,8 +90,9 @@ Choose how you want your keyboard to behave using `layoutkeeper mode <name>`:
 Manage the running daemon effortlessly from your terminal:
 
 ```bash
-# View live status, active window, layout, and memory table
+# View live status, active window, layout, and memory table (or JSON for Waybar/Polybar)
 layoutkeeper status
+layoutkeeper status --json
 
 # Toggle auto-switching on/off (bind this to a keyboard shortcut!)
 layoutkeeper toggle
@@ -99,6 +100,10 @@ layoutkeeper toggle
 # Switch mode on the fly (no restart needed)
 layoutkeeper mode per-window
 layoutkeeper mode hybrid
+
+# Always force a specific layout for an app
+layoutkeeper enforce code 0
+layoutkeeper unenforce code
 
 # List tracked windows and their remembered layouts
 layoutkeeper list
@@ -164,6 +169,8 @@ Custom settings are saved in human-readable TOML format at `~/.config/layoutkeep
 mode = "per-window"          # "per-window", "hybrid", or "terminal-focus"
 default_layout = "0"         # Layout for newly opened windows
 remember_per_window_id = true # Track each window instance separately
+persist_state = true          # Remember per-app layouts across reboots
+debounce_ms = 25              # Prevent rapid Alt+Tab jitter
 debug = false
 
 [terminals]
@@ -171,7 +178,7 @@ terminals = ["kitty", "alacritty", "foot", "wezterm", "gnome-terminal", "konsole
 us_layout = "0"
 
 [rules]
-ignored_apps = ["steam", "steam_app_.*", "gamescope", "rofi", "wofi", "swaylock", "hyprlock"]
+ignored_apps = ["steam", "steam_app_*", "gamescope", "rofi", "wofi", "swaylock", "hyprlock"]
 ```
 
 ---

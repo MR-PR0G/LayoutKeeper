@@ -1,7 +1,7 @@
 use crate::config::{Config, Mode};
 use crate::engine::LayoutKeeperEngine;
 use serde::{Deserialize, Serialize};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -39,6 +39,8 @@ pub enum IpcRequest {
     Unignore { app: String },
     AddTerminal { terminal: String },
     RemoveTerminal { terminal: String },
+    Enforce { app: String, layout: String },
+    Unenforce { app: String },
     ReloadConfig,
 }
 
@@ -67,15 +69,18 @@ impl IpcServer {
             }
         };
 
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600));
+        }
+
         let _ = listener.set_nonblocking(true);
 
         while stop_rx.try_recv().is_err() {
             match listener.accept() {
                 Ok((stream, _)) => {
-                    let engine_clone = Arc::clone(&engine);
-                    std::thread::spawn(move || {
-                        handle_client(stream, engine_clone);
-                    });
+                    handle_client(stream, Arc::clone(&engine));
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                     std::thread::sleep(Duration::from_millis(50));
@@ -94,7 +99,7 @@ fn handle_client(mut stream: UnixStream, engine: Arc<Mutex<LayoutKeeperEngine>>)
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
 
-    let mut reader = BufReader::new(&stream);
+    let mut reader = BufReader::new((&stream).take(8192));
     let mut line = String::new();
 
     if reader.read_line(&mut line).is_ok() {
@@ -196,6 +201,7 @@ fn handle_client(mut stream: UnixStream, engine: Arc<Mutex<LayoutKeeperEngine>>)
                         "apps": eng.app_layouts,
                         "terminals": eng.config.terminals.terminals,
                         "ignored": eng.config.rules.ignored_apps,
+                        "enforced": eng.config.rules.enforce_layouts,
                     });
                     IpcResponse {
                         success: true,
@@ -288,6 +294,47 @@ fn handle_client(mut stream: UnixStream, engine: Arc<Mutex<LayoutKeeperEngine>>)
                     IpcResponse {
                         success: true,
                         message: format!("Removed '{terminal}' from monitored terminals list"),
+                        data: None,
+                    }
+                } else {
+                    IpcResponse {
+                        success: false,
+                        message: "Lock error".to_string(),
+                        data: None,
+                    }
+                }
+            }
+            Ok(IpcRequest::Enforce { app, layout }) => {
+                if let Ok(mut eng) = engine.lock() {
+                    eng.config
+                        .rules
+                        .enforce_layouts
+                        .insert(app.to_lowercase(), layout.clone());
+                    let _ = eng.config.save();
+                    IpcResponse {
+                        success: true,
+                        message: format!("Enforced layout '{layout}' for '{app}'"),
+                        data: None,
+                    }
+                } else {
+                    IpcResponse {
+                        success: false,
+                        message: "Lock error".to_string(),
+                        data: None,
+                    }
+                }
+            }
+            Ok(IpcRequest::Unenforce { app }) => {
+                if let Ok(mut eng) = engine.lock() {
+                    let target = app.to_lowercase();
+                    eng.config
+                        .rules
+                        .enforce_layouts
+                        .retain(|k, _| k.to_lowercase() != target);
+                    let _ = eng.config.save();
+                    IpcResponse {
+                        success: true,
+                        message: format!("Removed enforced layout rule for '{app}'"),
                         data: None,
                     }
                 } else {

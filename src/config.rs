@@ -41,6 +41,10 @@ impl std::fmt::Display for Mode {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GeneralConfig {
     /// Active layout keeper mode
@@ -49,6 +53,9 @@ pub struct GeneralConfig {
     pub default_layout: String,
     /// Track each window instance by unique window ID (true) or group by app_id / class (false)
     pub remember_per_window_id: bool,
+    /// Persist per-app layout memory across reboots in ~/.local/state/layoutkeeper/state.json
+    #[serde(default = "default_true")]
+    pub persist_state: bool,
     /// Debounce time in milliseconds to prevent rapid alt-tab jitter
     pub debounce_ms: u64,
     /// Enable detailed debug logging
@@ -61,6 +68,7 @@ impl Default for GeneralConfig {
             mode: Mode::PerWindow,
             default_layout: "0".to_string(),
             remember_per_window_id: true,
+            persist_state: true,
             debounce_ms: 25,
             debug: false,
         }
@@ -130,7 +138,7 @@ impl Default for Config {
             rules: RulesConfig {
                 ignored_apps: vec![
                     "steam".to_string(),
-                    "steam_app_.*".to_string(),
+                    "steam_app_*".to_string(),
                     "gamescope".to_string(),
                     "org.kde.polkit-kde-authentication-agent-1".to_string(),
                     "polkit-gnome-authentication-agent-1".to_string(),
@@ -243,7 +251,8 @@ impl Config {
         self.rules.ignored_apps.iter().any(|pattern| {
             let p = pattern.to_lowercase();
             if p.contains('*') {
-                let prefix = p.trim_end_matches('*');
+                // Support both glob ("steam_app_*") and legacy regex-style ("steam_app_.*")
+                let prefix = p.trim_end_matches(['*', '.']);
                 needle.starts_with(prefix)
             } else {
                 needle.contains(&p)

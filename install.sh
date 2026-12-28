@@ -7,7 +7,7 @@
 set -eo pipefail
 
 APP_NAME="layoutkeeper"
-VERSION="2.0.1"
+VERSION="2.1.0"
 REPO_URL="https://github.com/MR-PR0G/LayoutKeeper"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/$APP_NAME"
 SYSTEMD_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
@@ -205,6 +205,7 @@ setup_configuration() {
 mode = "$SELECTED_MODE"
 default_layout = "0"
 remember_per_window_id = true
+persist_state = true
 debounce_ms = 25
 debug = false
 
@@ -219,7 +220,7 @@ us_layout = "0"
 
 [rules]
 ignored_apps = [
-    "steam", "steam_app_.*", "gamescope",
+    "steam", "steam_app_*", "gamescope",
     "org.kde.polkit-kde-authentication-agent-1",
     "polkit-gnome-authentication-agent-1",
     "rofi", "wofi", "dmenu", "swaylock", "hyprlock", "waylock"
@@ -252,7 +253,7 @@ Type=simple
 ExecStart=$TARGET_BIN_DIR/layoutkeeper daemon
 Restart=always
 RestartSec=2
-KillMode=process
+KillMode=control-group
 
 [Install]
 WantedBy=default.target graphical-session.target

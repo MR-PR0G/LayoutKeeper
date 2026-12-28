@@ -17,7 +17,10 @@ pub fn run_cli(args: &[String]) {
     let command = args.get(1).map(|s| s.as_str()).unwrap_or("status");
 
     match command {
-        "status" => cmd_status(),
+        "status" => {
+            let as_json = args.get(2).map(|s| s == "--json" || s == "-j").unwrap_or(false);
+            cmd_status(as_json);
+        }
         "on" | "start" | "enable" => cmd_on(),
         "off" | "stop" | "disable" => cmd_off(),
         "restart" => cmd_restart(),
@@ -61,6 +64,20 @@ pub fn run_cli(args: &[String]) {
                 eprintln!("{RED}Error: Missing terminal name.{RESET} Usage: layoutkeeper remove <terminal>");
             }
         }
+        "enforce" => {
+            if let (Some(app), Some(layout)) = (args.get(2), args.get(3)) {
+                cmd_enforce(app, layout);
+            } else {
+                eprintln!("{RED}Error: Missing arguments.{RESET} Usage: layoutkeeper enforce <app> <layout>");
+            }
+        }
+        "unenforce" => {
+            if let Some(app) = args.get(2) {
+                cmd_unenforce(app);
+            } else {
+                eprintln!("{RED}Error: Missing application name.{RESET} Usage: layoutkeeper unenforce <app>");
+            }
+        }
         "logs" => cmd_logs(),
         "config" => cmd_config(),
         "version" | "-v" | "--version" => {
@@ -74,13 +91,17 @@ pub fn run_cli(args: &[String]) {
     }
 }
 
-fn cmd_status() {
+fn cmd_status(as_json: bool) {
     match send_request(&IpcRequest::Status) {
         Ok(IpcResponse {
             success: true,
             data: Some(val),
             ..
         }) => {
+            if as_json {
+                println!("{val}");
+                return;
+            }
             let paused = val.get("paused").and_then(|v| v.as_bool()).unwrap_or(false);
             let mode = val.get("mode").and_then(|v| v.as_str()).unwrap_or("unknown");
             let win = val.get("active_window");
@@ -317,6 +338,32 @@ fn cmd_remove_terminal(term: &str) {
     println!("{GREEN}✔ Removed '{term}' from monitored terminals.{RESET}");
 }
 
+fn cmd_enforce(app: &str, layout: &str) {
+    let _ = send_request(&IpcRequest::Enforce {
+        app: app.to_string(),
+        layout: layout.to_string(),
+    });
+    let mut cfg = Config::load();
+    cfg.rules
+        .enforce_layouts
+        .insert(app.to_lowercase(), layout.to_string());
+    let _ = cfg.save();
+    println!("{GREEN}✔ Enforced layout '{layout}' whenever '{app}' is focused.{RESET}");
+}
+
+fn cmd_unenforce(app: &str) {
+    let _ = send_request(&IpcRequest::Unenforce {
+        app: app.to_string(),
+    });
+    let mut cfg = Config::load();
+    let target = app.to_lowercase();
+    cfg.rules
+        .enforce_layouts
+        .retain(|k, _| k.to_lowercase() != target);
+    let _ = cfg.save();
+    println!("{GREEN}✔ Removed enforced layout rule for '{app}'.{RESET}");
+}
+
 fn cmd_logs() {
     let _ = Command::new("journalctl")
         .args(["--user", "-u", "layoutkeeper", "-f", "-n", "40"])
@@ -340,7 +387,7 @@ fn cmd_help() {
     println!("{CYAN}{BOLD}LayoutKeeper v{} — Universal Linux Keyboard Layout Manager{RESET}", env!("CARGO_PKG_VERSION"));
     println!("Usage: {BOLD}layoutkeeper [command] [options]{RESET}\n");
     println!("{BOLD}Commands:{RESET}");
-    println!("  {GREEN}status{RESET}                     Show live service status, mode, active window, layout");
+    println!("  {GREEN}status [--json]{RESET}            Show live service status (or JSON for status bars)");
     println!("  {GREEN}on / start{RESET}                 Enable and start the background daemon");
     println!("  {GREEN}off / stop{RESET}                 Stop and disable the background daemon");
     println!("  {GREEN}restart{RESET}                    Restart the background daemon");
@@ -349,9 +396,11 @@ fn cmd_help() {
     println!("  {GREEN}toggle{RESET}                     Toggle pause/resume state (useful for hotkeys)");
     println!("  {GREEN}mode <mode>{RESET}                Switch mode ({CYAN}per-window{RESET} | {CYAN}terminal-focus{RESET} | {CYAN}hybrid{RESET})");
     println!("  {GREEN}list{RESET}                       List tracked window memory, terminals, and ignored apps");
-    println!("  {GREEN}clear{RESET}                      Clear remembered window layouts memory");
+    println!("  {GREEN}clear{RESET}                      Clear remembered window layouts memory (and saved state)");
     println!("  {GREEN}ignore <app>{RESET}               Add an application to bypass layout switching (e.g. steam)");
     println!("  {GREEN}unignore <app>{RESET}             Remove an application from ignore list");
+    println!("  {GREEN}enforce <app> <layout>{RESET}     Always force a specific layout for an application");
+    println!("  {GREEN}unenforce <app>{RESET}            Remove an enforced layout rule");
     println!("  {GREEN}add <term>{RESET}                 Add a terminal emulator to monitored list");
     println!("  {GREEN}remove <term>{RESET}              Remove a terminal from monitored list");
     println!("  {GREEN}config{RESET}                     Show configuration file path and contents");
