@@ -286,7 +286,18 @@ impl CompositorBackend for NiriBackend {
                     if let Some(id) = w.get("id").and_then(|v| v.as_u64()) {
                         let app_id = w.get("app_id").and_then(|v| v.as_str()).unwrap_or("unknown").to_string();
                         let title = w.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                        self.windows_cache.insert(id, WindowInfo { id: id.to_string(), app_id, title });
+                        let is_focused = w.get("is_focused").and_then(|v| v.as_bool()).unwrap_or(false);
+                        let win_info = WindowInfo { id: id.to_string(), app_id: app_id.clone(), title };
+                        let prev_app_id = self.windows_cache.get(&id).map(|p| p.app_id.clone());
+                        self.windows_cache.insert(id, win_info.clone());
+
+                        // If a newly focused window previously had an "unknown" app_id,
+                        // re-evaluate focus now that the real app_id is available.
+                        if is_focused && app_id != "unknown" && prev_app_id.as_deref() == Some("unknown") {
+                            if let Ok(mut eng) = engine.lock() {
+                                eng.on_focus_change(win_info, self);
+                            }
+                        }
                     }
                 }
 

@@ -31,8 +31,50 @@ fn main() {
     }
 }
 
+fn acquire_instance_lock() -> Option<std::fs::File> {
+    use std::fs::OpenOptions;
+    use std::os::unix::io::AsRawFd;
+
+    let lock_path = ipc::lock_path();
+    let file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .ok()?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&lock_path, std::fs::Permissions::from_mode(0o600));
+    }
+
+    const LOCK_EX: i32 = 2;
+    const LOCK_NB: i32 = 4;
+    extern "C" {
+        fn flock(fd: i32, operation: i32) -> i32;
+    }
+
+    let rc = unsafe { flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) };
+    if rc == 0 {
+        Some(file)
+    } else {
+        None
+    }
+}
+
 fn run_daemon() {
-    // Avoid running duplicate background daemons
+    // Atomic OS-level single-instance lock prevents boot race duplicates
+    let _instance_lock = match acquire_instance_lock() {
+        Some(lock) => lock,
+        None => {
+            eprintln!("[LayoutKeeper] Another instance holds the lock. Exiting duplicate.");
+            return;
+        }
+    };
+
+    // Secondary check in case an older version without lockfile is running
     if let Ok(resp) = ipc::send_request(&ipc::IpcRequest::Status) {
         if resp.success {
             eprintln!("[LayoutKeeper] Daemon is already running and active. Exiting duplicate instance.");

@@ -17,6 +17,16 @@ pub fn socket_path() -> PathBuf {
     PathBuf::from(format!("/tmp/layoutkeeper-{uid}.sock"))
 }
 
+pub fn lock_path() -> PathBuf {
+    if let Ok(runtime) = std::env::var("XDG_RUNTIME_DIR") {
+        if !runtime.is_empty() {
+            return PathBuf::from(runtime).join("layoutkeeper.lock");
+        }
+    }
+    let uid = unsafe { libc_getuid() };
+    PathBuf::from(format!("/tmp/layoutkeeper-{uid}.lock"))
+}
+
 unsafe fn libc_getuid() -> u32 {
     // Standard POSIX getuid()
     extern "C" {

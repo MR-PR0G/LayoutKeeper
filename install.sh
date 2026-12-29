@@ -7,7 +7,7 @@
 set -eo pipefail
 
 APP_NAME="layoutkeeper"
-VERSION="2.1.0"
+VERSION="2.1.1"
 REPO_URL="https://github.com/MR-PR0G/LayoutKeeper"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/$APP_NAME"
 SYSTEMD_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
@@ -264,15 +264,22 @@ EOF
         systemctl --user daemon-reload 2>/dev/null || true
         systemctl --user enable layoutkeeper.service 2>/dev/null || true
         systemctl --user restart layoutkeeper.service 2>/dev/null || true
-        echo -e "${GREEN}✔ Service layoutkeeper.service enabled and started in background.${RESET}"
+        # Remove redundant autostart hooks so only systemd supervises the daemon
+        rm -f "$HOME/.config/autostart/layoutkeeper.desktop"
+        if [ -f "$HOME/.config/niri/config.kdl" ]; then
+            sed -i '/spawn-at-startup "layoutkeeper"/d' "$HOME/.config/niri/config.kdl" 2>/dev/null || true
+        fi
+        if [ -f "$HOME/.config/hypr/hyprland.conf" ]; then
+            sed -i '/exec-once = layoutkeeper daemon/d' "$HOME/.config/hypr/hyprland.conf" 2>/dev/null || true
+        fi
+        if [ -f "$HOME/.config/sway/config" ]; then
+            sed -i '/exec layoutkeeper daemon/d' "$HOME/.config/sway/config" 2>/dev/null || true
+        fi
+        echo -e "${GREEN}✔ Service layoutkeeper.service enabled and started (single clean launcher).${RESET}"
     else
-        echo -e "${YELLOW}Notice: systemd not active (non-systemd distro). Starting daemon directly...${RESET}"
-        nohup "$TARGET_BIN_DIR/layoutkeeper" daemon >/dev/null 2>&1 &
-    fi
-
-    # Setup XDG Autostart for desktop environments
-    mkdir -p "$HOME/.config/autostart"
-    cat > "$HOME/.config/autostart/layoutkeeper.desktop" << EOF
+        echo -e "${YELLOW}Notice: systemd not active (non-systemd distro). Setting up XDG Autostart...${RESET}"
+        mkdir -p "$HOME/.config/autostart"
+        cat > "$HOME/.config/autostart/layoutkeeper.desktop" << EOF
 [Desktop Entry]
 Type=Application
 Name=LayoutKeeper
@@ -283,28 +290,23 @@ Categories=Utility;System;
 X-GNOME-Autostart-enabled=true
 StartupNotify=false
 EOF
-    echo -e "${GREEN}✔ XDG Autostart entry created in ~/.config/autostart/layoutkeeper.desktop${RESET}"
+        echo -e "${GREEN}✔ XDG Autostart entry created in ~/.config/autostart/layoutkeeper.desktop${RESET}"
 
-    # Native compositor autostart hooks
-    if [ -f "$HOME/.config/niri/config.kdl" ]; then
-        if ! grep -q "layoutkeeper" "$HOME/.config/niri/config.kdl"; then
+        # Native compositor autostart hooks (non-systemd only)
+        if [ -f "$HOME/.config/niri/config.kdl" ] && ! grep -q "layoutkeeper" "$HOME/.config/niri/config.kdl"; then
             echo -e '\nspawn-at-startup "layoutkeeper" "daemon"' >> "$HOME/.config/niri/config.kdl"
             echo -e "${GREEN}✔ Added spawn-at-startup hook to ~/.config/niri/config.kdl${RESET}"
         fi
-    fi
-
-    if [ -f "$HOME/.config/hypr/hyprland.conf" ]; then
-        if ! grep -q "layoutkeeper" "$HOME/.config/hypr/hyprland.conf"; then
+        if [ -f "$HOME/.config/hypr/hyprland.conf" ] && ! grep -q "layoutkeeper" "$HOME/.config/hypr/hyprland.conf"; then
             echo -e '\nexec-once = layoutkeeper daemon' >> "$HOME/.config/hypr/hyprland.conf"
             echo -e "${GREEN}✔ Added exec-once hook to ~/.config/hypr/hyprland.conf${RESET}"
         fi
-    fi
-
-    if [ -f "$HOME/.config/sway/config" ]; then
-        if ! grep -q "layoutkeeper" "$HOME/.config/sway/config"; then
+        if [ -f "$HOME/.config/sway/config" ] && ! grep -q "layoutkeeper" "$HOME/.config/sway/config"; then
             echo -e '\nexec layoutkeeper daemon' >> "$HOME/.config/sway/config"
             echo -e "${GREEN}✔ Added exec hook to ~/.config/sway/config${RESET}"
         fi
+
+        nohup "$TARGET_BIN_DIR/layoutkeeper" daemon >/dev/null 2>&1 &
     fi
     echo ""
 }
