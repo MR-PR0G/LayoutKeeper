@@ -291,9 +291,13 @@ impl CompositorBackend for NiriBackend {
                         let prev_app_id = self.windows_cache.get(&id).map(|p| p.app_id.clone());
                         self.windows_cache.insert(id, win_info.clone());
 
-                        // If a newly focused window previously had an "unknown" app_id,
-                        // re-evaluate focus now that the real app_id is available.
-                        if is_focused && app_id != "unknown" && prev_app_id.as_deref() == Some("unknown") {
+                        // Trigger focus evaluation immediately when a newly opened focused window
+                        // arrives via WindowOpenedOrChanged (prev_app_id is None) OR when a
+                        // previously "unknown" focused window resolves its real app_id.
+                        if is_focused
+                            && app_id != "unknown"
+                            && (prev_app_id.is_none() || prev_app_id.as_deref() == Some("unknown"))
+                        {
                             if let Ok(mut eng) = engine.lock() {
                                 eng.on_focus_change(win_info, self);
                             }

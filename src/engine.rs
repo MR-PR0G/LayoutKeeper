@@ -193,14 +193,22 @@ impl LayoutKeeperEngine {
         let target_layout = self.determine_target_layout(&new_window);
 
         if let Some(target) = target_layout {
+            let w_key = self.win_key(&new_window);
+            let a_key = self.app_key(&new_window);
+            let is_new_term = self.config.is_terminal(&new_window.app_id);
+            let is_unseen_window = !self.window_layouts.contains_key(&w_key);
+
             let needs_switch = match &self.current_layout {
                 Some(curr) => curr != &target,
                 None => true,
             };
 
+            let mut applied = !needs_switch;
             if needs_switch {
-                // Respect debounce_ms to avoid rapid Alt+Tab jitter
-                let debounced = if self.config.general.debounce_ms > 0 {
+                // Never debounce a brand-new terminal opening so it switches to English immediately.
+                let debounced = if is_new_term && is_unseen_window {
+                    false
+                } else if self.config.general.debounce_ms > 0 {
                     self.last_switch_at
                         .map(|t| t.elapsed() < Duration::from_millis(self.config.general.debounce_ms))
                         .unwrap_or(false)
@@ -219,15 +227,15 @@ impl LayoutKeeperEngine {
                         self.current_layout = Some(target.clone());
                         self.last_switch_at = Some(Instant::now());
                         self.total_layout_switches += 1;
+                        applied = true;
                     }
                 }
             }
 
-            // Record target layout for new_window
-            let w_key = self.win_key(&new_window);
-            let a_key = self.app_key(&new_window);
-            let is_new_term = self.config.is_terminal(&new_window.app_id);
-            self.record_window_layout(w_key, a_key, target, is_new_term);
+            // Only record target layout if it actually matches the active compositor layout.
+            if applied {
+                self.record_window_layout(w_key, a_key, target, is_new_term);
+            }
         }
     }
 
@@ -437,5 +445,35 @@ mod tests {
         }
         assert!(engine.window_layouts.len() <= MAX_WINDOW_ENTRIES);
         assert!(engine.app_layouts.len() <= MAX_PERSISTED_APPS);
+    }
+
+    #[test]
+    fn new_terminal_bypasses_debounce_and_switches_immediately() {
+        let mut cfg = test_config();
+        cfg.general.debounce_ms = 500;
+        let mut engine = LayoutKeeperEngine::new(cfg);
+        let mut backend = MockBackend {
+            layout: "1".to_string(),
+        };
+
+        // Simulate switching to Firefox (Persian) and triggering last_switch_at
+        let browser = WindowInfo {
+            id: "10".to_string(),
+            app_id: "firefox-esr".to_string(),
+            title: "Firefox".to_string(),
+        };
+        engine.on_focus_change(browser, &mut backend);
+        engine.on_layout_change("1".to_string());
+        engine.last_switch_at = Some(Instant::now());
+
+        // Immediately open a brand-new terminal while layout is Persian ("1")
+        let term = WindowInfo {
+            id: "42".to_string(),
+            app_id: "kitty".to_string(),
+            title: "~".to_string(),
+        };
+        engine.on_focus_change(term, &mut backend);
+        assert_eq!(backend.layout, "0");
+        assert_eq!(engine.current_layout.as_deref(), Some("0"));
     }
 }

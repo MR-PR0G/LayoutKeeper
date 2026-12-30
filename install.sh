@@ -7,7 +7,7 @@
 set -eo pipefail
 
 APP_NAME="layoutkeeper"
-VERSION="2.1.1"
+VERSION="2.1.2"
 REPO_URL="https://github.com/MR-PR0G/LayoutKeeper"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/$APP_NAME"
 SYSTEMD_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
