@@ -1,7 +1,7 @@
 # ⌨️ LayoutKeeper
 
 <p align="center">
-  <img src="Demos/screenshotone.png" alt="LayoutKeeper v2.0 Screenshot" style="width: 100%; max-width: 820px; height: auto; display: block; margin: 0 auto; border-radius: 14px; box-shadow: 0 16px 40px rgba(0,0,0,0.4);">
+  <img src="Demos/comparison.png" alt="LayoutKeeper v2.1 vs GNOME, kbdd, and Shell Scripts" style="width: 100%; max-width: 820px; height: auto; display: block; margin: 0 auto; border-radius: 14px; box-shadow: 0 16px 40px rgba(0,0,0,0.4);">
 </p>
 
 <p align="center">
@@ -16,6 +16,10 @@
   <a href="#-performance-benchmarks"><img src="https://img.shields.io/badge/memory-%3C%203MB%20RSS-brightgreen.svg?style=flat-square" alt="RAM"></a>
   <a href="#-performance-benchmarks"><img src="https://img.shields.io/badge/cpu-0.0%25%20idle-brightgreen.svg?style=flat-square" alt="CPU"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-orange.svg?style=flat-square" alt="License"></a>
+</p>
+
+<p align="center">
+  <img src="Demos/screenshotone.png" alt="LayoutKeeper v2.1 Live Terminal Preview" style="width: 100%; max-width: 820px; height: auto; display: block; margin: 0 auto; border-radius: 14px; box-shadow: 0 16px 40px rgba(0,0,0,0.4);">
 </p>
 
 ---
