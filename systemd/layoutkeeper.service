@@ -2,14 +2,16 @@
 Description=LayoutKeeper - Universal Keyboard Layout Manager
 Documentation=https://github.com/MR-PR0G/LayoutKeeper
 After=graphical-session.target
-PartOf=graphical-session.target
+Wants=graphical-session.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 ExecStart=/usr/local/bin/layoutkeeper daemon
-Restart=on-failure
-RestartSec=2
+Restart=always
+RestartSec=1
+WatchdogSec=30s
 KillMode=control-group
 
 [Install]
-WantedBy=graphical-session.target default.target
+WantedBy=default.target graphical-session.target

@@ -40,6 +40,37 @@ pub trait CompositorBackend: Send + Sync {
     );
 }
 
+/// Verify a Unix socket exists and is actively accepting connections (not a stale leftover).
+pub fn is_live_unix_socket(path: &std::path::Path) -> bool {
+    std::os::unix::net::UnixStream::connect(path).is_ok()
+}
+
+fn find_newest_live_socket<F>(dir: &std::path::Path, predicate: F) -> Option<std::path::PathBuf>
+where
+    F: Fn(&str) -> bool,
+{
+    let mut best: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !predicate(&name) {
+            continue;
+        }
+        let path = entry.path();
+        if !is_live_unix_socket(&path) {
+            continue;
+        }
+        let mtime = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        if best.as_ref().map(|(t, _)| mtime > *t).unwrap_or(true) {
+            best = Some((mtime, path));
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
 pub fn auto_discover_runtime_env() {
     let runtime_dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| {
         let uid = unsafe { libc_getuid() };
@@ -48,58 +79,77 @@ pub fn auto_discover_runtime_env() {
 
     let runtime_path = std::path::Path::new(&runtime_dir);
     if runtime_path.exists() {
-        // 1. Auto-discover WAYLAND_DISPLAY if not set
-        if std::env::var("WAYLAND_DISPLAY").map(|s| s.is_empty()).unwrap_or(true) {
-            if let Ok(entries) = std::fs::read_dir(runtime_path) {
+        // 1. Validate or auto-discover WAYLAND_DISPLAY
+        let wayland_valid = std::env::var("WAYLAND_DISPLAY")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(|name| is_live_unix_socket(&runtime_path.join(&name)))
+            .unwrap_or(false);
+        if !wayland_valid {
+            if let Some(sock) = find_newest_live_socket(runtime_path, |name| {
+                name.starts_with("wayland-") && !name.ends_with(".lock")
+            }) {
+                if let Some(name) = sock.file_name().and_then(|n| n.to_str()) {
+                    std::env::set_var("WAYLAND_DISPLAY", name);
+                }
+            } else {
+                std::env::remove_var("WAYLAND_DISPLAY");
+            }
+        }
+
+        // 2. Validate or auto-discover NIRI_SOCKET (self-heals after Niri restarts)
+        let niri_valid = std::env::var("NIRI_SOCKET")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(|p| is_live_unix_socket(std::path::Path::new(&p)))
+            .unwrap_or(false);
+        if !niri_valid {
+            if let Some(sock) = find_newest_live_socket(runtime_path, |name| {
+                name.starts_with("niri.") && name.ends_with(".sock")
+            }) {
+                std::env::set_var("NIRI_SOCKET", sock.to_string_lossy().to_string());
+            } else {
+                std::env::remove_var("NIRI_SOCKET");
+            }
+        }
+
+        // 3. Validate or auto-discover HYPRLAND_INSTANCE_SIGNATURE
+        let hypr_dir = runtime_path.join("hypr");
+        let hypr_valid = std::env::var("HYPRLAND_INSTANCE_SIGNATURE")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(|sig| is_live_unix_socket(&hypr_dir.join(sig).join(".socket2.sock")))
+            .unwrap_or(false);
+        if !hypr_valid {
+            let mut found = None;
+            if let Ok(entries) = std::fs::read_dir(&hypr_dir) {
                 for entry in entries.flatten() {
-                    let name = entry.file_name().to_string_lossy().to_string();
-                    if name.starts_with("wayland-") && !name.ends_with(".lock") {
-                        std::env::set_var("WAYLAND_DISPLAY", &name);
+                    if is_live_unix_socket(&entry.path().join(".socket2.sock")) {
+                        found = Some(entry.file_name().to_string_lossy().to_string());
                         break;
                     }
                 }
             }
-        }
-
-        // 2. Auto-discover NIRI_SOCKET if not set
-        if std::env::var("NIRI_SOCKET").map(|s| s.is_empty()).unwrap_or(true) {
-            if let Ok(entries) = std::fs::read_dir(runtime_path) {
-                for entry in entries.flatten() {
-                    let name = entry.file_name().to_string_lossy().to_string();
-                    if name.starts_with("niri.") && name.ends_with(".sock") {
-                        std::env::set_var("NIRI_SOCKET", entry.path().to_string_lossy().to_string());
-                        break;
-                    }
-                }
+            if let Some(sig) = found {
+                std::env::set_var("HYPRLAND_INSTANCE_SIGNATURE", &sig);
+            } else {
+                std::env::remove_var("HYPRLAND_INSTANCE_SIGNATURE");
             }
         }
 
-        // 3. Auto-discover HYPRLAND_INSTANCE_SIGNATURE if not set
-        if std::env::var("HYPRLAND_INSTANCE_SIGNATURE").map(|s| s.is_empty()).unwrap_or(true) {
-            let hypr_dir = runtime_path.join("hypr");
-            if hypr_dir.exists() {
-                if let Ok(entries) = std::fs::read_dir(&hypr_dir) {
-                    for entry in entries.flatten() {
-                        if entry.path().join(".socket2.sock").exists() {
-                            let sig = entry.file_name().to_string_lossy().to_string();
-                            std::env::set_var("HYPRLAND_INSTANCE_SIGNATURE", &sig);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. Auto-discover SWAYSOCK if not set
-        if std::env::var("SWAYSOCK").map(|s| s.is_empty()).unwrap_or(true) {
-            if let Ok(entries) = std::fs::read_dir(runtime_path) {
-                for entry in entries.flatten() {
-                    let name = entry.file_name().to_string_lossy().to_string();
-                    if name.starts_with("sway-ipc.") && name.ends_with(".sock") {
-                        std::env::set_var("SWAYSOCK", entry.path().to_string_lossy().to_string());
-                        break;
-                    }
-                }
+        // 4. Validate or auto-discover SWAYSOCK
+        let sway_valid = std::env::var("SWAYSOCK")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .map(|p| is_live_unix_socket(std::path::Path::new(&p)))
+            .unwrap_or(false);
+        if !sway_valid {
+            if let Some(sock) = find_newest_live_socket(runtime_path, |name| {
+                name.starts_with("sway-ipc.") && name.ends_with(".sock")
+            }) {
+                std::env::set_var("SWAYSOCK", sock.to_string_lossy().to_string());
+            } else {
+                std::env::remove_var("SWAYSOCK");
             }
         }
     }

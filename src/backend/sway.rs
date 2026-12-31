@@ -98,9 +98,17 @@ impl CompositorBackend for SwayBackend {
         engine: Arc<Mutex<LayoutKeeperEngine>>,
         stop_rx: std::sync::mpsc::Receiver<()>,
     ) {
+        let mut backoff_secs: u64 = 1;
         loop {
             if stop_rx.try_recv().is_ok() {
                 break;
+            }
+
+            super::auto_discover_runtime_env();
+            if std::env::var("SWAYSOCK").map(|s| s.is_empty()).unwrap_or(true) {
+                std::thread::sleep(Duration::from_secs(backoff_secs));
+                backoff_secs = (backoff_secs * 2).min(5);
+                continue;
             }
 
             let mut child: Child = match Command::new("swaymsg")
@@ -111,11 +119,15 @@ impl CompositorBackend for SwayBackend {
             {
                 Ok(c) => c,
                 Err(e) => {
-                    eprintln!("[LayoutKeeper] Sway subscribe error: {e}. Retrying...");
-                    std::thread::sleep(Duration::from_secs(2));
+                    if self.config.general.debug {
+                        eprintln!("[LayoutKeeper] Sway subscribe error: {e}. Retrying in {backoff_secs}s...");
+                    }
+                    std::thread::sleep(Duration::from_secs(backoff_secs));
+                    backoff_secs = (backoff_secs * 2).min(5);
                     continue;
                 }
             };
+            backoff_secs = 1;
 
             let stdout = match child.stdout.take() {
                 Some(s) => s,

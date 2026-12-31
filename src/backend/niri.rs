@@ -200,9 +200,20 @@ impl CompositorBackend for NiriBackend {
             eprintln!("[LayoutKeeper] Starting Niri event stream listener...");
         }
 
+        let mut backoff_secs: u64 = 1;
+
         loop {
             if stop_rx.try_recv().is_ok() {
                 break;
+            }
+
+            // Re-validate and re-discover NIRI_SOCKET on every reconnect so a Niri
+            // restart never leaves the daemon spinning against a stale socket path.
+            super::auto_discover_runtime_env();
+            if std::env::var("NIRI_SOCKET").map(|s| s.is_empty()).unwrap_or(true) {
+                std::thread::sleep(Duration::from_secs(backoff_secs));
+                backoff_secs = (backoff_secs * 2).min(5);
+                continue;
             }
 
             // Sync state upon each connection
@@ -233,9 +244,10 @@ impl CompositorBackend for NiriBackend {
                 Ok(c) => c,
                 Err(e) => {
                     if self.config.general.debug {
-                        eprintln!("[LayoutKeeper] Niri event-stream not ready: {e}. Retrying in 1s...");
+                        eprintln!("[LayoutKeeper] Niri event-stream not ready: {e}. Retrying in {backoff_secs}s...");
                     }
-                    std::thread::sleep(Duration::from_secs(1));
+                    std::thread::sleep(Duration::from_secs(backoff_secs));
+                    backoff_secs = (backoff_secs * 2).min(5);
                     continue;
                 }
             };
@@ -244,12 +256,18 @@ impl CompositorBackend for NiriBackend {
                 Some(s) => s,
                 None => {
                     let _ = child.kill();
+                    let _ = child.wait();
+                    std::thread::sleep(Duration::from_secs(backoff_secs));
+                    backoff_secs = (backoff_secs * 2).min(5);
                     continue;
                 }
             };
 
+            let mut got_event = false;
             let reader = BufReader::new(stdout);
             for line_res in reader.lines() {
+                got_event = true;
+                backoff_secs = 1;
                 if stop_rx.try_recv().is_ok() {
                     let _ = child.kill();
                     let _ = child.wait();
@@ -362,7 +380,12 @@ impl CompositorBackend for NiriBackend {
 
             let _ = child.kill();
             let _ = child.wait();
-            std::thread::sleep(Duration::from_millis(500));
+            if !got_event {
+                std::thread::sleep(Duration::from_secs(backoff_secs));
+                backoff_secs = (backoff_secs * 2).min(5);
+            } else {
+                std::thread::sleep(Duration::from_secs(1));
+            }
         }
     }
 }

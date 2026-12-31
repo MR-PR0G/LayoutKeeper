@@ -31,6 +31,22 @@ fn main() {
     }
 }
 
+/// Send a lightweight systemd sd_notify message over `$NOTIFY_SOCKET` (no external crate needed).
+fn sd_notify(msg: &str) {
+    if let Ok(path) = env::var("NOTIFY_SOCKET") {
+        if let Some(stripped) = path.strip_prefix('@') {
+            // Abstract namespace socket (rare for user units); ignore safely.
+            let _ = stripped;
+            return;
+        }
+        if !path.is_empty() {
+            if let Ok(sock) = std::os::unix::net::UnixDatagram::unbound() {
+                let _ = sock.send_to(msg.as_bytes(), &path);
+            }
+        }
+    }
+}
+
 fn acquire_instance_lock() -> Option<std::fs::File> {
     use std::fs::OpenOptions;
     use std::os::unix::io::AsRawFd;
@@ -143,6 +159,10 @@ fn run_daemon() {
         while RUNNING.load(Ordering::Relaxed) {
             std::thread::sleep(std::time::Duration::from_millis(200));
             ticks = ticks.wrapping_add(1);
+            // Send systemd watchdog heartbeat every ~10s (50 * 200ms)
+            if ticks.is_multiple_of(50) {
+                sd_notify("WATCHDOG=1");
+            }
             // Flush dirty persisted state every ~30s (150 * 200ms)
             if ticks.is_multiple_of(150) {
                 if let Ok(mut eng) = engine_flush.lock() {
@@ -154,6 +174,9 @@ fn run_daemon() {
         let _ = stop_backend_clone.send(());
         let _ = stop_ipc_clone.send(());
     });
+
+    // Notify systemd that daemon is ready (no-op if NOTIFY_SOCKET is unset)
+    sd_notify("READY=1");
 
     // Start backend event loop (runs in current thread)
     backend.start_event_loop(Arc::clone(&engine), stop_rx_backend);

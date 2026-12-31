@@ -7,7 +7,7 @@
 set -eo pipefail
 
 APP_NAME="layoutkeeper"
-VERSION="2.1.2"
+VERSION="2.2.0"
 REPO_URL="https://github.com/MR-PR0G/LayoutKeeper"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/$APP_NAME"
 SYSTEMD_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
@@ -247,12 +247,14 @@ Description=LayoutKeeper - Universal Keyboard Layout Manager
 Documentation=https://github.com/MR-PR0G/LayoutKeeper
 After=graphical-session.target
 Wants=graphical-session.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 ExecStart=$TARGET_BIN_DIR/layoutkeeper daemon
 Restart=always
-RestartSec=2
+RestartSec=1
+WatchdogSec=30s
 KillMode=control-group
 
 [Install]

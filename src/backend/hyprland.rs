@@ -160,31 +160,34 @@ impl CompositorBackend for HyprlandBackend {
         engine: Arc<Mutex<LayoutKeeperEngine>>,
         stop_rx: std::sync::mpsc::Receiver<()>,
     ) {
-        let sock_path = match &self.socket_path {
-            Some(p) => p.clone(),
-            None => {
-                if let Some(p) = Self::find_socket2() {
-                    p
-                } else {
-                    eprintln!("[LayoutKeeper] Hyprland socket2.sock not found.");
-                    return;
-                }
-            }
-        };
-
+        let mut backoff_secs: u64 = 1;
         loop {
             if stop_rx.try_recv().is_ok() {
                 break;
             }
 
-            let stream = match UnixStream::connect(&sock_path) {
-                Ok(s) => s,
-                Err(e) => {
-                    eprintln!("[LayoutKeeper] Failed to connect to Hyprland socket2: {e}. Retrying...");
-                    std::thread::sleep(Duration::from_secs(2));
+            super::auto_discover_runtime_env();
+            let sock_path = match Self::find_socket2().or_else(|| self.socket_path.clone()) {
+                Some(p) => p,
+                None => {
+                    std::thread::sleep(Duration::from_secs(backoff_secs));
+                    backoff_secs = (backoff_secs * 2).min(5);
                     continue;
                 }
             };
+
+            let stream = match UnixStream::connect(&sock_path) {
+                Ok(s) => s,
+                Err(e) => {
+                    if self.config.general.debug {
+                        eprintln!("[LayoutKeeper] Failed to connect to Hyprland socket2: {e}. Retrying in {backoff_secs}s...");
+                    }
+                    std::thread::sleep(Duration::from_secs(backoff_secs));
+                    backoff_secs = (backoff_secs * 2).min(5);
+                    continue;
+                }
+            };
+            backoff_secs = 1;
 
             let reader = BufReader::new(stream);
             for line_res in reader.lines() {
